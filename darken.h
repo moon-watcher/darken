@@ -19,27 +19,19 @@
  *    does NOT #include <stdint.h> itself -- the including project must provide them, whether via a plain
  *    `#include <stdint.h>` or whatever equivalent your target already defines them through.
  *
- * 2. Standard C89 as the language baseline, with one extension: C99 flexible array members (the trailing
- *    `data[]` member of struct darken_entity_t). Flexible array members have been part of ISO C since 1999,
- *    and were already a common pre-standard extension before that (cc65, the 6502 compiler used for
- *    machines like the C64, documents implementing them "as defined in the C99 ISO standard"; SDCC, used
- *    for Z80 targets like the Master System, tracks C99/C11/C23 fairly closely too).
+ * 2. Standard C99 as the language baseline. Flexible array members (the trailing `data[]` member of
+ *    struct darken_entity_t), designated initializers, compound literals, and `inline` are all standard.
+ *    Every function in this header is declared `static inline` directly -- no macro indirection.
  *
- *    `inline` is not available in strict C89, so every function in this header is declared through the
- *    DARKEN_INLINE macro, which resolves to `static inline` on any compiler advertising C99 or later, and
- *    to plain `static` otherwise. Both forms are valid C89 -- the C89 form just relies on the compiler to
- *    decide whether to actually inline. The user can predefine DARKEN_INLINE to override.
- *
- *    No compiler-specific attributes, no __alignof__, no C11 features, and (as of this version) no
- *    standard-library helper headers. Every alignment and offset computation is done with two small,
- *    self-contained tricks instead of the standard library's offsetof()/<stddef.h> or a compiler's
- *    __alignof__:
+ *    No compiler-specific attributes, no __alignof__, no C11 features, and no standard-library helper
+ *    headers. Every alignment and offset computation is done with two small, self-contained tricks
+ *    instead of the standard library's offsetof()/<stddef.h> or a compiler's __alignof__:
  *
  *      - Alignment (needed wherever a value has to be a genuine compile-time array size, as in
  *        DARKEN_DECLARE()) is computed with a plain sizeof() subtraction: for `struct { char c; TYPE t; }`,
  *        the padding the compiler must insert before `t` equals TYPE's alignment requirement, and a
- *        sizeof()-based expression like this is a true integer constant expression in every C standard since
- *        C89 -- unlike the trick below, which isn't guaranteed to be one.
+ *        sizeof()-based expression like this is a true integer constant expression in every C standard
+ *        -- unlike the trick below, which isn't guaranteed to be one.
  *      - The one place an actual byte *offset* is needed at runtime (DARKEN_ENTITY(), recovering an entity
  *        handle from a data pointer) uses the classic "address of a member through a null pointer" idiom --
  *        e.g. `&((struct darken_entity_t *)0)->data`. This is formally undefined behavior by a strict
@@ -57,11 +49,10 @@
  *    `unsigned long` cast where the two are combined, in _DARKEN_ENTITY_STRIDE. Either way, nothing is ever
  *    declared as size_t or uintptr_t.
  *
- * 3. DARKEN_ALLOC(), DARKEN_BIND() and DARKEN_INIT() are written as C99 compound literals with designated
- *    initializers, purely for convenience. If your compiler only implements C89 and lacks those, nothing
- *    about the *engine* depends on them -- replace `darken_t m = DARKEN_ALLOC(...);` with a zero-initialized
- *    `darken_t m = {0};` followed by assigning `m.pool`, `m.storage`, `m.capacity`, `m.stride` by hand, using
- *    the same expressions the macro bodies use below.
+ * 3. DARKEN_ALLOC() and DARKEN_BIND() expand to compound literals with designated initializers.
+ *    DARKEN_INIT() expands to a braced initializer with designated initializers, so it is a valid constant
+ *    initialization for objects with static storage duration. All three are standardized -- no compiler 
+ *    extension is required.
  *
  * 4. CAPACITY must satisfy 1 <= CAPACITY <= max(darken_index_t), and the computed entity stride must fit in
  *    darken_index_t. These are API requirements, and DARKEN_DECLARE() enforces the easy half of them for
@@ -141,7 +132,7 @@
  *   DARKEN_MIGRATE_WORD_T   default unsigned char
  *       Word size used to bulk-copy entity bytes in darken_entity_migrate(). Defaults to unsigned char,
  *       which is both correct on every target and one of the three character types the strict-aliasing
- *       rule (C99 6.5p7) exempts by name -- unlike uint8_t, which almost always *is* unsigned char under
+ *       rule (6.5p7) exempts by name -- unlike uint8_t, which almost always *is* unsigned char under
  *       the hood but isn't required to be by the standard's text, so it isn't what 6.5p7 actually names.
  *       Because the default is a genuine character type, the byte-copy loop it generates is never
  *       undefined behavior. Modern compilers (GCC, Clang, MSVC) recognise the byte-copy loop and vectorise
@@ -339,17 +330,6 @@
  * CONFIGURATION
  * ============================================================================ */
 
-// DARKEN_INLINE -- resolves to `static inline` on C99+ and to plain `static` on C89. Either form is valid
-// C89; the difference is only whether the compiler is required to at least try to inline the function.
-// Predefine DARKEN_INLINE yourself to override.
-#ifndef DARKEN_INLINE
-#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
-#define DARKEN_INLINE static inline
-#else
-#define DARKEN_INLINE static
-#endif
-#endif
-
 // DARKEN_SMALL: single-switch preset for 8-bit targets. Expands only into macros that aren't already
 // defined, so any individual override you set yourself wins. It changes ONLY types -- no field is removed,
 // no behaviour changes -- so any code that compiles against the defaults still compiles against DARKEN_SMALL,
@@ -440,11 +420,11 @@ struct darken_entity_t
 // Mirrors every fixed (non-flexible-array) member of struct darken_entity_t, but has no flexible array
 // member of its own. It exists purely so the rest of this header has *something* legal to put inside a
 // union or another struct: ISO C forbids embedding a struct that (recursively) contains a flexible array
-// member inside another struct, union, or array (C11 6.7.2.1p3) -- struct darken_entity_t itself is off
-// limits for that. Nothing is ever stored through this type; only its size and alignment are used. Keeping
-// the member list here identical to darken_entity_t's fixed members (including which are present/absent
-// under the DARKEN_NO_* macros) is what guarantees the alignment calculation stays correct for any
-// configuration: if you add a member to darken_entity_t, mirror it here too.
+// member inside another struct, union, or array (6.7.2.1p3) -- struct darken_entity_t itself is off limits
+// for that. Nothing is ever stored through this type; only its size and alignment are used. Keeping the 
+// member list here identical to darken_entity_t's fixed members (including which are present/absent under
+// the DARKEN_NO_* macros) is what guarantees the alignment calculation stays correct for any configuration:
+// if you add a member to darken_entity_t, mirror it here too.
 struct _darken_hdr_shape_t
 {
     darken_index_t slot;
@@ -471,7 +451,7 @@ struct _darken_hdr_shape_t
 // between the wrapper's size and TYPE's own size; there's no leftover trailing padding to subtract out,
 // because TYPE's size was already a multiple of its alignment. That difference is exactly alignof(TYPE).
 // Unlike the null-pointer idiom above, a plain sizeof() subtraction like this one IS a genuine integer
-// constant expression in every C standard since C89, which is required here: DARKEN_DECLARE() needs a real
+// constant expression in every C standard, which is required here: DARKEN_DECLARE() needs a real
 // compile-time array size, not just a runtime-correct value. TYPE must not (recursively) contain a flexible
 // array member -- see _darken_hdr_shape_t above for why struct darken_entity_t can't be passed here directly.
 #define _DARKEN_ALIGNOF(TYPE) (sizeof(struct { char _darken_c; TYPE _darken_m; }) - sizeof(TYPE))
@@ -491,12 +471,12 @@ struct _darken_hdr_shape_t
 // once, here, at file scope, rather than wrapping each call site in #ifndef DARKEN_NO_DESTROY / #endif --
 // darken_update() and darken_reset() need to make that call from *inside* the block of code they hand to
 // DARKEN_FOREACH(), and a raw preprocessor directive inside a macro's argument list is explicitly undefined
-// behavior (C99/C11 6.10.3p11). GCC happens to expand it as expected anyway (with a warning), but a
-// simpler or stricter preprocessor -- exactly the kind more likely on an 8-bit toolchain -- is not obliged
-// to. Routing every call through this one macro means no #ifndef/#endif pair ever needs to sit inside a
-// macro argument again. The `(void)(ENTITY)` in the disabled branch isn't a no-op for its own sake -- it
-// keeps ENTITY "used" so callers don't get an unused-variable warning when DARKEN_NO_DESTROY removes the
-// only thing that would otherwise reference it (see darken_reset()).
+// behavior (6.10.3p11). GCC happens to expand it as expected anyway (with a warning), but a simpler or 
+// stricter preprocessor -- exactly the kind more likely on an 8-bit toolchain -- is not obliged to. Routing
+// every call through this one macro means no #ifndef/#endif pair ever needs to sit inside a macro argument 
+// again. The `(void)(ENTITY)` in the disabled branch isn't a no-op for its own sake -- it keeps ENTITY "used"
+// so callers don't get an unused-variable warning when DARKEN_NO_DESTROY removes the only thing that would
+// otherwise reference it (see darken_reset()).
 #ifdef DARKEN_NO_DESTROY
 #define _DARKEN_MAYBE_DESTROY(ENTITY) ((void)(ENTITY))
 #else
@@ -524,7 +504,7 @@ struct _darken_hdr_shape_t
 
 // Word size used to bulk-copy an entity's bytes in darken_entity_migrate(). The default is unsigned char --
 // not uint8_t, even though the two are the same type on every real compiler -- because unsigned char is one
-// of the three types the strict-aliasing rule (C99 6.5p7) names explicitly, while uint8_t is only guaranteed
+// of the three types the strict-aliasing rule (6.5p7) names explicitly, while uint8_t is only guaranteed
 // to be *some* unsigned 8-bit type, not necessarily unsigned char by the standard's text. Widening it
 // (to uint16_t/uint32_t/uint64_t) produces code that goes through a non-character pointer and is formally
 // UB under strict aliasing; see the CONFIGURATION section at the top of this file for the full story.
@@ -610,10 +590,9 @@ struct _darken_hdr_shape_t
         .stride = (darken_index_t)_DARKEN_ENTITY_STRIDE(PAYLOAD),             \
     }
 
-// Static/global initialization: compile-time constants.
-// NOTE: DARKEN_INIT expands to a compound literal, which is not a constant expression in strict C99 -- it
-// requires C11 (or the GNU C extension) to initialize an object with static storage duration. See item 3 of
-// the PORTABILITY note at the top of this file for the plain-assignment fallback on C89-only compilers.
+// Static/global initialization: compile-time constants. Expands to a braced initializer with designated
+// initializers, so it is a valid constant initialization for objects with static storage duration.
+// Use it only in a declaration; for expression contexts (assignment, function call), use DARKEN_BIND().
 #define DARKEN_INIT(STORAGE)                                                                                            \
     (darken_t)                                                                                                          \
     {                                                                                                                   \
@@ -704,7 +683,7 @@ struct _darken_hdr_shape_t
 //
 // Takes the entities themselves rather than (ctx, i, j) so callers cannot pass a mismatched ctx or stale
 // index: each ctx and index are recovered directly from the entity being moved.
-DARKEN_INLINE void darken_entity_swap(darken_entity_t e1, darken_entity_t e2)
+static inline void darken_entity_swap(darken_entity_t e1, darken_entity_t e2)
 {
     if (e1 == e2)
         return;
@@ -724,7 +703,7 @@ DARKEN_INLINE void darken_entity_swap(darken_entity_t e1, darken_entity_t e2)
 
 // Delete an active entity, calling destroy() first if one is set and DARKEN_NO_DESTROY is not defined.
 // destroy() must not mutate the ctx's pool zones (delete/spawn) while it runs -- see the big header comment.
-DARKEN_INLINE void darken_entity_delete(darken_entity_t entity)
+static inline void darken_entity_delete(darken_entity_t entity)
 {
     if (DARKEN_ENTITY_IS_FREE(entity))
         return;
@@ -758,7 +737,7 @@ DARKEN_INLINE void darken_entity_delete(darken_entity_t entity)
 // the ALIGNMENT CAVEAT in the CONFIGURATION section). On byte-addressable CPUs with no hardware alignment
 // fault at all (which covers essentially every 8-bit micro), alignment was never a correctness concern to
 // begin with.
-DARKEN_INLINE darken_entity_t darken_entity_migrate(darken_entity_t entity, darken_t *dst)
+static inline darken_entity_t darken_entity_migrate(darken_entity_t entity, darken_t *dst)
 {
     darken_t *src = entity->owner;
 
@@ -837,7 +816,7 @@ DARKEN_INLINE darken_entity_t darken_entity_migrate(darken_entity_t entity, dark
 // down (capacity-1 to 0) rather than up; the direction itself is not significant and does not imply slot i
 // lives at storage offset i*stride. Only ->slot and ->owner, not array position, are guaranteed to track an
 // entity afterward.
-DARKEN_INLINE void darken_init(darken_t *ctx)
+static inline void darken_init(darken_t *ctx)
 {
     ctx->size = 0;
     darken_index_t i = ctx->capacity;
@@ -853,7 +832,7 @@ DARKEN_INLINE void darken_init(darken_t *ctx)
     }
 }
 
-DARKEN_INLINE void darken_update(darken_t *ctx)
+static inline void darken_update(darken_t *ctx)
 {
 #ifdef DARKEN_DIRECT
     DARKEN_FOREACH(ctx, _entity->update(_DARKEN_ARGS(_entity)));
@@ -894,7 +873,7 @@ DARKEN_INLINE void darken_update(darken_t *ctx)
 // pointer load) is still there in the generated code, doing nothing. This is an optimization a compiler MAY
 // perform, not a guarantee of the language, so don't rely on it for cycle counts on a target whose compiler
 // doesn't do this kind of dead-code elimination.
-DARKEN_INLINE void darken_reset(darken_t *ctx)
+static inline void darken_reset(darken_t *ctx)
 {
     DARKEN_FOREACH(ctx, { _DARKEN_MAYBE_DESTROY(_entity); });
     ctx->size = 0;
