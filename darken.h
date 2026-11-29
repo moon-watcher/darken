@@ -11,8 +11,8 @@
  *
  * Darken is a generic, target-agnostic entity manager: nothing in its logic depends on any specific
  * platform, engine, or toolchain. It operates over plain caller-provided storage and pointers, so it drops
- * into any C project -- from highly constrained embedded targets to modern 64-bit workstations. Darken 
- * itself has ZERO #include lines of its own; everything below is built out of bare C keywords and macros. 
+ * into any C project -- from highly constrained embedded targets to modern 64-bit workstations. Darken
+ * itself has ZERO #include lines of its own; everything below is built out of bare C keywords and macros.
  * What's required of whoever includes it:
  *
  * 1. Fixed-width integer types must already be visible BEFORE this header is included. Darken deliberately
@@ -51,7 +51,7 @@
  *
  * 3. DARKEN_ALLOC() and DARKEN_BIND() expand to compound literals with designated initializers.
  *    DARKEN_INIT() expands to a braced initializer with designated initializers, so it is a valid constant
- *    initialization for objects with static storage duration. All three are standardized -- no compiler 
+ *    initialization for objects with static storage duration. All three are standardized -- no compiler
  *    extension is required.
  *
  * 4. CAPACITY must satisfy 1 <= CAPACITY <= max(darken_index_t), and the computed entity stride must fit in
@@ -73,10 +73,10 @@
  *
  * ONE genuinely non-portable corner is left, and it's opt-in: STATE-MACHINE mode's sentinel trick (see
  * below) round-trips small integers through a function-pointer type and orders them with `>`. That's well
- * defined in practice on essentially every mainstream CPU with a single flat code/data address space 
- * (von Neumann architecture). It is NOT guaranteed by the C standard, and it is NOT safe on genuine 
- * Harvard-architecture microcontrollers where code and data live in separate address spaces with 
- * differently-shaped pointers. If that's your target, define DARKEN_DIRECT instead: direct mode never 
+ * defined in practice on essentially every mainstream CPU with a single flat code/data address space
+ * (von Neumann architecture). It is NOT guaranteed by the C standard, and it is NOT safe on genuine
+ * Harvard-architecture microcontrollers where code and data live in separate address spaces with
+ * differently-shaped pointers. If that's your target, define DARKEN_DIRECT instead: direct mode never
  * converts an integer to a function pointer, so this whole concern disappears.
  *
  *
@@ -89,11 +89,11 @@
  * independently according to the limits and needs of the target.
  *
  *   DARKEN_INDEX_T       default uint16_t
- *       Type of every internal index, capacity, size and stride. On constrained 8-bit targets, switch to 
- *       uint8_t to cap the pool at 255 and save 1-2 bytes per entity header. The reason to switch is memory, 
- *       not speed: on some constrained 8-bit targets, a smaller index type can occasionally be a couple of 
- *       cycles *slower* per foreach iteration than a 16-bit type, due to extra zero-extension the compiler 
- *       might insert before the multiply that indexes the pointer array. The real per-iteration savings live 
+ *       Type of every internal index, capacity, size and stride. On constrained 8-bit targets, switch to
+ *       uint8_t to cap the pool at 255 and save 1-2 bytes per entity header. The reason to switch is memory,
+ *       not speed: on some constrained 8-bit targets, a smaller index type can occasionally be a couple of
+ *       cycles *slower* per foreach iteration than a 16-bit type, due to extra zero-extension the compiler
+ *       might insert before the multiply that indexes the pointer array. The real per-iteration savings live
  *       in the loop counter's decrement/test, and they are small.
  *
  *   DARKEN_USR_T         default uint16_t
@@ -114,9 +114,9 @@
  *
  *   DARKEN_NO_DESTROY
  *       Removes the `destroy` callback field from the entity header, and the destroy-invocation paths from
- *       darken_entity_delete(), darken_update() and darken_reset(). Saves one function pointer per entity. 
- *       This is a semantic change: without it, an entity has no automatic cleanup hook, and DARKEN_DELETE 
- *       (or a manual darken_entity_delete) simply removes the entity. Any code that assigns entity->destroy 
+ *       darken_entity_delete(), darken_update() and darken_reset(). Saves one function pointer per entity.
+ *       This is a semantic change: without it, an entity has no automatic cleanup hook, and DARKEN_DELETE
+ *       (or a manual darken_entity_delete) simply removes the entity. Any code that assigns entity->destroy
  *       fails to compile.
  *
  *   DARKEN_MIGRATE_WORD_T   default unsigned char
@@ -125,12 +125,12 @@
  *       rule (C99 6.5p7) exempts by name -- unlike uint8_t, which almost always *is* unsigned char under
  *       the hood but isn't required to be by the standard's text, so it isn't what 6.5p7 actually names.
  *       Because the default is a genuine character type, the byte-copy loop it generates is never
- *       undefined behavior. Modern compilers recognise the byte-copy loop and vectorise it into a wide 
- *       memcpy when it pays off, so leaving the default costs nothing on 32/64-bit. If you override this 
- *       to a wider type for a specific reason, be aware that the copy then goes through a pointer that is 
- *       NOT a character type, and is therefore technically undefined behavior under the C strict-aliasing 
- *       rule. It works in practice on every toolchain whose optimizer does not exploit strict aliasing 
- *       (or any build with -fno-strict-aliasing). If you widen it, also verify that the wider type's 
+ *       undefined behavior. Modern compilers recognise the byte-copy loop and vectorise it into a wide
+ *       memcpy when it pays off, so leaving the default costs nothing on 32/64-bit. If you override this
+ *       to a wider type for a specific reason, be aware that the copy then goes through a pointer that is
+ *       NOT a character type, and is therefore technically undefined behavior under the C strict-aliasing
+ *       rule. It works in practice on every toolchain whose optimizer does not exploit strict aliasing
+ *       (or any build with -fno-strict-aliasing). If you widen it, also verify that the wider type's
  *       alignment does not exceed the entity's own (see the ALIGNMENT CAVEAT below).
  *
  *   DARKEN_DIRECT
@@ -147,17 +147,17 @@
  * That is guaranteed by the C layout rules as long as no field in the header requires STRICTER alignment
  * than the payload itself.
  *
- * ONE real-world caveat involves targets with strict alignment requirements for specific data types 
- * (e.g., 8-byte alignment for 64-bit integers or doubles), while pointer types might only require 
- * 4-byte alignment. If your entity payload requires a stricter alignment than any type present in the 
- * entity header, the header's overall alignment will default to the smaller value. This causes the 
- * computed stride to be a multiple of that smaller alignment, misaligning the payload of subsequent 
- * entities and potentially causing hardware faults or severe performance penalties on strict-alignment 
- * targets. 
- * 
- * To prevent this, ensure the header contains at least one field with the maximum alignment required 
- * by your payload (e.g., a 64-bit type), which will correctly force the entire struct and stride to 
- * that stricter alignment. All preset and default combinations respect this by keeping header types 
+ * ONE real-world caveat involves targets with strict alignment requirements for specific data types
+ * (e.g., 8-byte alignment for 64-bit integers or doubles), while pointer types might only require
+ * 4-byte alignment. If your entity payload requires a stricter alignment than any type present in the
+ * entity header, the header's overall alignment will default to the smaller value. This causes the
+ * computed stride to be a multiple of that smaller alignment, misaligning the payload of subsequent
+ * entities and potentially causing hardware faults or severe performance penalties on strict-alignment
+ * targets.
+ *
+ * To prevent this, ensure the header contains at least one field with the maximum alignment required
+ * by your payload (e.g., a 64-bit type), which will correctly force the entire struct and stride to
+ * that stricter alignment. All preset and default combinations respect this by keeping header types
  * at or below standard pointer alignment.
  *
  *
@@ -217,10 +217,10 @@
  *
  * darken_update() calls every active entity's ->update unconditionally. If you spawn an entity and do not
  * assign ->update before the next darken_update() call, the engine will call through a NULL function
- * pointer. On hosted targets this is a segfault; on bare-metal targets it is whatever the CPU does when 
- * it jumps to address 0 (often a crash or hardware reset). There is no NULL check in the engine: the 
- * branch would add cycles to every entity on every frame, and the design chooses to trust the caller 
- * instead. Always assign ->update (and ->destroy, and any field you rely on) immediately after every 
+ * pointer. On hosted targets this is a segfault; on bare-metal targets it is whatever the CPU does when
+ * it jumps to address 0 (often a crash or hardware reset). There is no NULL check in the engine: the
+ * branch would add cycles to every entity on every frame, and the design chooses to trust the caller
+ * instead. Always assign ->update (and ->destroy, and any field you rely on) immediately after every
  * DARKEN_SPAWN().
  *
  *
@@ -400,7 +400,7 @@ struct darken_entity_t
 // member of its own. It exists purely so the rest of this header has *something* legal to put inside a
 // union or another struct: ISO C forbids embedding a struct that (recursively) contains a flexible array
 // member inside another struct, union, or array (6.7.2.1p3) -- struct darken_entity_t itself is off limits
-// for that. Nothing is ever stored through this type; only its size and alignment are used. Keeping the 
+// for that. Nothing is ever stored through this type; only its size and alignment are used. Keeping the
 // member list here identical to darken_entity_t's fixed members (including which are present/absent under
 // the DARKEN_NO_* macros) is what guarantees the alignment calculation stays correct for any configuration:
 // if you add a member to darken_entity_t, mirror it here too.
@@ -450,11 +450,11 @@ struct _darken_hdr_shape_t
 // once, here, at file scope, rather than wrapping each call site in #ifndef DARKEN_NO_DESTROY / #endif --
 // darken_update() and darken_reset() need to make that call from *inside* the block of code they hand to
 // DARKEN_FOREACH(), and a raw preprocessor directive inside a macro's argument list is explicitly undefined
-// behavior (6.10.3p11). GCC happens to expand it as expected anyway (with a warning), but a simpler or 
-// stricter preprocessor -- exactly the kind more likely on constrained toolchains -- is not obliged to. 
-// Routing every call through this one macro means no #ifndef/#endif pair ever needs to sit inside a macro 
-// argument again. The `(void)(ENTITY)` in the disabled branch isn't a no-op for its own sake -- it keeps 
-// ENTITY "used" so callers don't get an unused-variable warning when DARKEN_NO_DESTROY removes the only 
+// behavior (6.10.3p11). GCC happens to expand it as expected anyway (with a warning), but a simpler or
+// stricter preprocessor -- exactly the kind more likely on constrained toolchains -- is not obliged to.
+// Routing every call through this one macro means no #ifndef/#endif pair ever needs to sit inside a macro
+// argument again. The `(void)(ENTITY)` in the disabled branch isn't a no-op for its own sake -- it keeps
+// ENTITY "used" so callers don't get an unused-variable warning when DARKEN_NO_DESTROY removes the only
 // thing that would otherwise reference it (see darken_reset()).
 #ifdef DARKEN_NO_DESTROY
 #define _DARKEN_MAYBE_DESTROY(ENTITY) ((void)(ENTITY))
@@ -601,12 +601,12 @@ struct _darken_hdr_shape_t
 
 // Iterate over all active entities in REVERSE order (from size-1 down to 0).
 //
-// The index-based form is deliberate. A pointer-walking variant was tried and measured on constrained 
-// targets: when CODE is a plain expression that doesn't clobber key registers, pointer walking wins, but 
-// when CODE is a function call -- which is what darken_update() always does -- the callee is free to 
-// clobber those registers, so the loop state has to be spilled to memory every iteration anyway, and the 
-// two forms become cycle-for-cycle equivalent. The index form reserves fewer registers for the loop, and 
-// reads as the canonical C idiom. On 32/64-bit compilers the two generate identical code, so there is 
+// The index-based form is deliberate. A pointer-walking variant was tried and measured on constrained
+// targets: when CODE is a plain expression that doesn't clobber key registers, pointer walking wins, but
+// when CODE is a function call -- which is what darken_update() always does -- the callee is free to
+// clobber those registers, so the loop state has to be spilled to memory every iteration anyway, and the
+// two forms become cycle-for-cycle equivalent. The index form reserves fewer registers for the loop, and
+// reads as the canonical C idiom. On 32/64-bit compilers the two generate identical code, so there is
 // nothing to gain by changing it there either.
 //
 // Deleting the currently visited entity from inside CODE is safe and cheap: it swaps with the last active
