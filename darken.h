@@ -85,18 +85,8 @@
  * ============================================================================
  *
  * The defaults below are tuned for 32-bit and 64-bit targets: no artificial limits, all features present,
- * code reads clean. On constrained 8-bit and 16-bit machines the size and speed knobs below trade flexibility
- * for bytes and cycles, and no single knob is required -- each one stands on its own, and any 
- * combination is legal.
- *
- *   DARKEN_SMALL
- *       Convenience preset for constrained targets. Expands, ONLY for the macros that aren't already defined, to:
- *           DARKEN_INDEX_T = uint8_t   (pool capped at 255 entities)
- *           DARKEN_USR_T   = uint8_t   (usr field is 1 byte)
- *       It does NOT remove any field and does NOT change any behaviour. The size knobs that would drop
- *       fields (DARKEN_NO_TAG, DARKEN_NO_USR, DARKEN_NO_DESTROY) and the mode switch (DARKEN_DIRECT) stay
- *       explicit opt-ins, because each is a semantic change that can break existing code. Any individual
- *       macro you define yourself wins over the preset.
+ * code reads clean. On constrained 8-bit and 16-bit machines, configure each type or optional field
+ * independently according to the limits and needs of the target.
  *
  *   DARKEN_INDEX_T       default uint16_t
  *       Type of every internal index, capacity, size and stride. On constrained 8-bit targets, switch to 
@@ -333,21 +323,6 @@
 /* ============================================================================
  * CONFIGURATION
  * ============================================================================ */
-
-// DARKEN_SMALL: single-switch preset for constrained targets. Expands only into macros that aren't already
-// defined, so any individual override you set yourself wins. It changes ONLY types -- no field is removed,
-// no behaviour changes -- so any code that compiles against the defaults still compiles against DARKEN_SMALL,
-// just with a smaller per-entity footprint. The field-removal knobs (DARKEN_NO_TAG, DARKEN_NO_USR,
-// DARKEN_NO_DESTROY) and the mode switch (DARKEN_DIRECT) stay explicit opt-ins because each one is a
-// semantic change that can break existing code.
-#ifdef DARKEN_SMALL
-#ifndef DARKEN_INDEX_T
-#define DARKEN_INDEX_T uint8_t
-#endif
-#ifndef DARKEN_USR_T
-#define DARKEN_USR_T uint8_t
-#endif
-#endif
 
 // darken_index_t -- internal index/capacity/size/stride type. Default uint16_t.
 #ifndef DARKEN_INDEX_T
@@ -798,18 +773,16 @@ static inline darken_entity_t darken_entity_migrate(darken_entity_t entity, dark
 //         ...
 //     }
 //
-// CONSTRAINED EMBEDDED TARGET with the DARKEN_SMALL preset:
-//     #define DARKEN_SMALL
+// CONSTRAINED TARGET with 8-bit indices and a 1-byte usr field:
+//     #define DARKEN_INDEX_T uint8_t
+//     #define DARKEN_USR_T uint8_t
 //     #include "darken.h"
 //     static DARKEN_DECLARE(storage, 32, sizeof(struct bullet));
 //     static darken_t world = DARKEN_INIT(storage);
 //
-//     Per-entity header with DARKEN_SMALL on a byte-addressed target (all fields still present):
-//       slot (1) + usr (1) + update (2) + destroy (2) + tag (4) + owner (2) = 12 bytes.
-//
-//     If you additionally want to drop fields for further savings, add any of DARKEN_NO_TAG,
-//     DARKEN_NO_USR or DARKEN_NO_DESTROY as separate defines -- each one is a semantic change and will
-//     break any code that touches the removed field, which is the intended feedback.
+//     These type choices are independent. DARKEN_INDEX_T also limits capacity and stride to 255.
+//     To save more space, DARKEN_NO_TAG, DARKEN_NO_USR and DARKEN_NO_DESTROY can each remove a field,
+//     but each is a semantic change that makes code accessing that field fail to compile.
 //
 // darken_init() must only be called on unused/uninitialized storage, or after darken_reset() when the
 // current population is intentionally being discarded. It does not call destroy() for the entities already
