@@ -93,6 +93,12 @@
  *       Removes `tag` from the entity header entirely. Any code that then touches entity->tag fails to
  *       compile, which is the intended feedback.
  *
+ *   DARKEN_NO_DESTROY
+ *       Removes the `destroy` callback field from the entity header, and the destroy calls from
+ *       darken_entity_delete(), darken_update() and darken_reset(). It saves one function pointer per entity.
+ *       This is a semantic change: without it an entity has no cleanup hook, and DARKEN_DELETE simply deletes
+ *       it. Any code that then touches entity->destroy fails to compile, which is the intended feedback.
+ *
  * ----------------------------------------------------------------------------
  * ALIGNMENT
  * ----------------------------------------------------------------------------
@@ -150,7 +156,7 @@
  * value and drives the lifecycle:
  *
  *     DARKEN_CONTINUE: stay active, keep the same update callback
- *     DARKEN_DELETE:   call destroy (if set), then delete the entity
+ *     DARKEN_DELETE:   call destroy (if set, and unless DARKEN_NO_DESTROY), then delete the entity
  *     (anything else): treated as a new update callback pointer; installed as entity->update for next frame
  *
  *     void *player_walk(struct player *data)
@@ -173,7 +179,7 @@
  * (by convention, return DARKEN_CONTINUE). It must not mutate the ctx's pool zones: deleting, spawning or
  * reordering entities from inside it corrupts the swap state and the iteration the engine relies on. That
  * holds on every path that calls it: darken_reset(), darken_entity_delete() and the DARKEN_DELETE branch of
- * darken_update().
+ * darken_update(). With DARKEN_NO_DESTROY there is no `destroy` field and none of these paths calls anything.
  */
 
 #ifndef DARKEN_H
@@ -201,6 +207,13 @@
 #define _DARKEN_TAG_DECL DARKEN_TAG_T tag;
 #endif
 
+// destroy -- user-defined cleanup callback. DARKEN_NO_DESTROY removes it from the header.
+#ifdef DARKEN_NO_DESTROY
+#define _DARKEN_DESTROY_DECL
+#else
+#define _DARKEN_DESTROY_DECL darken_state_t destroy;
+#endif
+
 // Callback type: a state is a plain function `void *state(void *data)`. The returned `void *` is one of the
 // two sentinels below or the next state function. The parameter list is spelled out so the type is a full
 // prototype, never an unprototyped `()`.
@@ -217,9 +230,10 @@ typedef struct darken_t
     DARKEN_INDEX_T stride;
 } darken_t;
 
-// _DARKEN_TAG_DECL already includes its own trailing `;` when the field is present and expands to nothing at
-// all when it is not (DARKEN_NO_TAG). That is why no `;` follows it in the struct below: one would either
-// double up into `;;` or stand alone as an empty declaration, which the standard does not guarantee.
+// _DARKEN_DESTROY_DECL and _DARKEN_TAG_DECL already include their own trailing `;` when the field is present
+// and expand to nothing at all when it is not (DARKEN_NO_DESTROY, DARKEN_NO_TAG). That is why no `;` follows
+// them in the struct below: one would either double up into `;;` or stand alone as an empty declaration,
+// which the standard does not guarantee.
 //
 // `owner`, a pointer, is the last header field on purpose: no other field is more strictly aligned than a
 // pointer, so the struct ends exactly where data[] starts. That makes sizeof(struct darken_entity_t) the
@@ -227,14 +241,27 @@ typedef struct darken_t
 // alignment.
 struct darken_entity_t
 {
-    DARKEN_INDEX_T slot;    // Private: Index in the ctx's pool array
-    darken_state_t update;  // User-defined update callback
-    darken_state_t destroy; // User-defined destroy callback
-    _DARKEN_TAG_DECL        // User-defined tag for identification or categorization
-    darken_t *owner;        // Private: Pointer to the owning ctx
+    DARKEN_INDEX_T slot;   // Private: Index in the ctx's pool array
+    darken_state_t update; // User-defined update callback
+    _DARKEN_DESTROY_DECL   // User-defined destroy callback
+    _DARKEN_TAG_DECL       // User-defined tag for identification or categorization
+    darken_t *owner;       // Private: Pointer to the owning ctx
 
-    unsigned char data[]; // Payload
+    unsigned char data[];  // Payload
 };
+
+// Calls destroy() on `ENTITY` if one is set, and compiles to nothing when DARKEN_NO_DESTROY is defined. It is
+// a macro because darken_update() and darken_reset() make that call from inside the block they pass to
+// DARKEN_FOREACH(), and a preprocessor directive inside a macro argument is undefined. Under
+// DARKEN_NO_DESTROY it still mentions `ENTITY`, so a loop body that holds only this call raises no
+// unused-variable warning.
+#ifdef DARKEN_NO_DESTROY
+#define _DARKEN_MAYBE_DESTROY(ENTITY) ((void)(ENTITY))
+#else
+#define _DARKEN_MAYBE_DESTROY(ENTITY) \
+    if ((ENTITY)->destroy)            \
+        (ENTITY)->destroy((ENTITY)->data); 
+#endif
 
 /* ============================================================================
  * CALLBACKS
@@ -476,8 +503,9 @@ static inline DARKEN_INDEX_T darken_entity_swap(darken_entity_t e1, darken_entit
     return 1;
 }
 
-// Deletes an active entity, calling destroy() first if one is set. destroy() must not mutate the ctx's pool
-// zones while it runs (see the state machine at the top of this file).
+// Deletes an active entity, calling destroy() first if one is set and DARKEN_NO_DESTROY is not defined.
+// destroy() must not mutate the ctx's pool zones while it runs (see the state machine at the top of this
+// file).
 //
 // Returns 1 if the entity was active and has been deleted, 0 if it was already free (nothing happens).
 static inline DARKEN_INDEX_T darken_entity_delete(darken_entity_t entity)
@@ -485,9 +513,7 @@ static inline DARKEN_INDEX_T darken_entity_delete(darken_entity_t entity)
     if (DARKEN_ENTITY_IS_FREE(entity))
         return 0;
 
-    if (entity->destroy)
-        entity->destroy(entity->data);
-
+    _DARKEN_MAYBE_DESTROY(entity);
     darken_entity_swap(entity, entity->owner->pool[--entity->owner->size]);
 
     return 1;
@@ -532,7 +558,8 @@ static inline darken_entity_t darken_entity_migrate(void *(*copy_fn)(void *, con
 
 // Calls update() on every active entity, in reverse order, and acts on what each one returns. DARKEN_CONTINUE
 // is tested first, as it is by far the most common result and keeps the callback; DARKEN_DELETE calls
-// destroy() (if any) and deletes the entity, and anything else becomes the entity's next update() callback
+// destroy() (if any, unless DARKEN_NO_DESTROY) and deletes the entity, and anything else becomes the entity's
+// next update() callback
 // (see the state machine at the top of this file).
 static inline void darken_update(darken_t *ctx)
 {
@@ -548,9 +575,7 @@ static inline void darken_update(darken_t *ctx)
             continue;
         }
 
-        if (_entity->destroy)
-            _entity->destroy(_entity->data);
-
+        _DARKEN_MAYBE_DESTROY(_entity);
         darken_entity_swap(_entity, ctx->pool[--ctx->size]);
     });
 }
@@ -562,10 +587,7 @@ static inline void darken_update(darken_t *ctx)
 // during the reset (see the state machine at the top of this file).
 static inline void darken_reset(darken_t *ctx)
 {
-    DARKEN_FOREACH(ctx, {
-        if (_entity->destroy)
-            _entity->destroy(_entity->data);
-    });
+    DARKEN_FOREACH(ctx, _DARKEN_MAYBE_DESTROY(_entity));
     ctx->size = 0;
 }
 

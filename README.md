@@ -38,13 +38,14 @@ The payload type used with `DARKEN_DATA()` must not require stricter alignment t
 
 Every knob below is optional, opt-in, and defaulted for 32/64-bit targets. Nothing needs to be defined to use Darken as-is; the knobs exist for 8-bit and 16-bit targets where memory is the scarce resource.
 
-| Macro            | Default    | Effect                                                                                                                                   |
-| ---------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `DARKEN_INDEX_T` | `uint16_t` | Type of `slot`, `capacity`, `size`, and `stride`. Switch to `uint8_t` to cap the pool at 255 entities and save a byte or two per header. |
-| `DARKEN_TAG_T`   | `uint32_t` | Type of the `tag` field — the single fattest header member on 8-bit targets.                                                             |
-| `DARKEN_NO_TAG`  | —          | Removes `tag` entirely. Code touching `entity->tag` fails to compile — that's the intended feedback.                                     |
+| Macro               | Default    | Effect                                                                                                                                   |
+| ------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `DARKEN_INDEX_T`    | `uint16_t` | Type of `slot`, `capacity`, `size`, and `stride`. Switch to `uint8_t` to cap the pool at 255 entities and save a byte or two per header. |
+| `DARKEN_TAG_T`      | `uint32_t` | Type of the `tag` field — the single fattest header member on 8-bit targets.                                                             |
+| `DARKEN_NO_TAG`     | —          | Removes `tag` entirely. Code touching `entity->tag` fails to compile — that's the intended feedback.                                     |
+| `DARKEN_NO_DESTROY` | —          | Removes `destroy` entirely. Code touching `entity->destroy` fails to compile, and `DARKEN_DELETE` just deletes.                          |
 
-`DARKEN_NO_TAG` is a semantic change and stays an explicit opt-in on purpose.
+`DARKEN_NO_TAG` and `DARKEN_NO_DESTROY` are semantic changes and stay explicit opt-ins on purpose.
 
 **Alignment caveat:** `DARKEN_INDEX_T` and `DARKEN_TAG_T` both sit in the header before the `data[]` payload, and the whole layout relies on `data[]` landing at an offset that's a multiple of the struct's own alignment. That holds for any integer type up to the pointer's width on every mainstream ABI — except on targets where a 64-bit integer needs stricter alignment than a pointer. Don't set any of the three to `uint64_t` (or another type with stricter alignment than a pointer) there. `uint32_t` and below are always safe, and every default combination already respects this. The converse holds as well: the stride and `DARKEN_ENTITY()` assume that no header field is more strictly aligned than an object pointer, so a 64-bit `DARKEN_TAG_T` on a target with 4-byte pointers and 8-byte alignment for 64-bit integers is not supported (use a narrower type, or `DARKEN_NO_TAG`).
 
@@ -132,8 +133,8 @@ darken_entity_t e = DARKEN_SPAWN(&m);
 if (!e) return;
 
 e->update = DARKEN_STATE(enemy_walk);
-e->destroy = DARKEN_STATE(enemy_on_death);
-e->tag = ENEMY;                // omit if built with DARKEN_NO_TAG
+e->destroy = DARKEN_STATE(enemy_on_death); // omit if built with DARKEN_NO_DESTROY
+e->tag = ENEMY;                            // omit if built with DARKEN_NO_TAG
 
 DARKEN_DATA(struct MyComponent, data, e);
 
@@ -161,11 +162,11 @@ void *player_walk(struct Player *p)
 
 `darken_update()` reads the return value and drives the lifecycle for you:
 
-| Return            | Effect                                                               |
-| ----------------- | -------------------------------------------------------------------- |
-| `DARKEN_CONTINUE` | Stay active, keep the same `update`                                  |
-| `DARKEN_DELETE`   | Call `destroy` (if set and if built with it), then delete the entity |
-| anything else     | Treated as a new `update` callback, installed for next frame         |
+| Return            | Effect                                                                          |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `DARKEN_CONTINUE` | Stay active, keep the same `update`                                             |
+| `DARKEN_DELETE`   | Call `destroy` (if set, and unless `DARKEN_NO_DESTROY`), then delete the entity |
+| anything else     | Treated as a new `update` callback, installed for next frame                    |
 
 The callback only ever receives the payload, never the entity handle — recover it with `DARKEN_ENTITY(data)` if you need to touch `tag`. The payload parameter can be declared with its real type, as above, or as `void *` with a typed local (`struct Player *p = data;`).
 
@@ -181,7 +182,7 @@ if (e->update == DARKEN_STATE(player_walk))    // comparisons need the cast too
 
 Without the cast the compiler reports incompatible pointer types (a warning before GCC 14; an error from GCC 14 and in recent Clang). The cast itself is valid C. What ISO C leaves undefined is the later call through `void *(*)(void *)` into a function that declares a different pointer type; it works wherever all object pointers share one representation, which covers every mainstream ABI, and declaring the parameter as `void *` avoids it entirely. The two sentinels are built with `DARKEN_STATE()` as well, and are only ever compared with `==`.
 
-`destroy` uses the same `darken_state_t` callback type and the same `(data)` argument convention as `update`. Its return value is always ignored (by convention, return `DARKEN_CONTINUE`) — `darken_reset()` and `darken_entity_delete()` only ever call it for its side effects.
+`destroy` uses the same `darken_state_t` callback type and the same `(data)` argument convention as `update`. Its return value is always ignored (by convention, return `DARKEN_CONTINUE`) — `darken_reset()` and `darken_entity_delete()` only ever call it for its side effects. With `DARKEN_NO_DESTROY` there is no `destroy` field and none of these calls happens.
 
 `destroy` must not mutate the ctx's pool zones. Deleting, spawning, migrating, or swapping entities from inside a `destroy` callback will corrupt the swap state and iteration that the engine relies on. This applies to every path that invokes `destroy`: `darken_reset()`, `darken_entity_delete()`, and the `DARKEN_DELETE` branch inside `darken_update()`.
 
@@ -276,7 +277,7 @@ The loop variable is always named `_entity` (the loop also uses `_index` and `_p
 | `DARKEN_ENTITY_IS_ACTIVE/FREE(entity)`         | Zone membership tests                                                                                                |
 | `DARKEN_COUNT_ACTIVE/FREE(ctx)`                | Zone sizes                                                                                                           |
 
-Configuration macros (`DARKEN_INDEX_T`, `DARKEN_TAG_T`, `DARKEN_NO_TAG`) are covered in [Configuration](#configuration), not repeated here.
+Configuration macros (`DARKEN_INDEX_T`, `DARKEN_TAG_T`, `DARKEN_NO_TAG`, `DARKEN_NO_DESTROY`) are covered in [Configuration](#configuration), not repeated here.
 
 ## Gotchas
 
@@ -296,7 +297,7 @@ Configuration macros (`DARKEN_INDEX_T`, `DARKEN_TAG_T`, `DARKEN_NO_TAG`) are cov
 
 - **No staleness detection.** Darken hands you raw pointers, not generation-checked handles. If you keep a `darken_entity_t` around after deleting it, and a later spawn reuses that exact slot, your old pointer now silently refers to the *new* occupant — same address, different entity. If you need to detect this, roll your own generation counter in `tag` and check it yourself; Darken has no built-in way to ask "is this still the entity I think it is?".
 
-- **`DARKEN_NO_TAG` is a semantic change.** Any code touching `entity->tag` simply fails to compile — that's the intended, compile-time feedback, not a bug to work around.
+- **`DARKEN_NO_TAG` and `DARKEN_NO_DESTROY` are semantic changes.** Any code touching `entity->tag` or `entity->destroy` simply fails to compile — that's the intended, compile-time feedback, not a bug to work around.
 
 - Fields aren't auto-initialized on spawn (see above) — an entity with a stale or invalid `update` pointer will crash the moment `darken_update()` reaches it.
 
